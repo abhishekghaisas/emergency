@@ -97,6 +97,10 @@ textarea { min-height: 84px; resize: vertical; }
 input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); outline-offset: 1px; }
 .steps { padding-left: 1.25em; margin: 0 0 14px; }
 .steps.bul { list-style: disc; }
+.fire-row { display: block; text-align: left; margin-bottom: 8px; }
+.fire-row small { display: block; color: var(--muted); font-weight: 400; margin-top: 2px; }
+.check { display: flex; gap: 8px; align-items: center; font-weight: 400; margin: 10px 0 0; }
+.check input { width: auto; }
 .guide { background: var(--bg); margin-bottom: 8px; }
 .guide summary { font-size: .98rem; padding: 12px 14px; }
 .guide .body { padding: 0 14px 12px; }
@@ -137,6 +141,13 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
   <div id="sent" role="status">
     <p><strong>Alert ready.</strong> Messages should have opened with everyone added. Press send there.</p>
     <a class="btn primary" id="resend" href="#">Open Messages again</a>
+  </div>
+
+  <p class="note" style="margin:0 0 6px;text-align:left">What kind of emergency? This sets the Text 911 message and the 911 script.</p>
+  <div class="modes" id="type-modes" role="group" aria-label="Type of emergency" style="margin-bottom:12px">
+    <button type="button" data-type="police" aria-pressed="true">Police</button>
+    <button type="button" data-type="fire" aria-pressed="false">Fire</button>
+    <button type="button" data-type="medical" aria-pressed="false">Medical</button>
   </div>
 
   <div class="row">
@@ -260,6 +271,34 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
     </div>
   </details>
 
+  <details id="nearby">
+    <summary>Nearby help and power outages</summary>
+    <div class="body">
+      <p style="margin-top:0"><strong>Nearest places to go for help.</strong> Uses your location to open Google Maps near you. Check that a place is open before you travel.</p>
+      <button type="button" class="btn primary" id="near-find">Find help near me</button>
+      <div class="sat-list" id="near-list" style="margin-top:12px"></div>
+      <p class="help" style="margin-bottom:16px"><strong>In a break-in, don’t leave a safe room to travel anywhere.</strong> This is for after the danger has passed, or for outages and disasters. Police and fire stations aren’t always staffed.</p>
+
+      <p style="margin:0 0 8px"><strong>Power outage maps.</strong> These show where power is out. Compare the map with your own area to see where it’s still on.</p>
+      <div class="row" style="margin-bottom:10px">
+        <a class="btn" href="https://www.seattle.gov/city-light/outages" target="_blank" rel="noopener">Seattle City Light map</a>
+        <a class="btn" href="https://www.pse.com/en/outage-map" target="_blank" rel="noopener">Puget Sound Energy map</a>
+      </div>
+      <p class="help">Maps need internet and may be slow during big outages. If you’re not sure which utility serves your address, check your bill or try both.</p>
+    </div>
+  </details>
+
+  <details id="firecalls">
+    <summary>Nearby fire 911 calls</summary>
+    <div class="body">
+      <p style="margin-top:0">Recent Seattle Fire Department 911 dispatches near you, from the city’s open data feed, which updates about every 5 minutes.</p>
+      <button type="button" class="btn primary" id="fire-find">Show recent fire calls near me</button>
+      <label class="check"><input type="checkbox" id="fire-all"> Include medical and other calls</label>
+      <div id="fire-list" style="margin-top:12px" aria-live="polite"></div>
+      <p class="help">Seattle Fire only, so it won’t show calls handled by other departments. It’s not complete or guaranteed live. Addresses are shown at block level to respect privacy. If you see a fire, call 911. Don’t rely on this feed to warn you.</p>
+    </div>
+  </details>
+
   <details id="sat">
     <summary>No signal? Satellite mode</summary>
     <div class="body">
@@ -272,7 +311,7 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
       </ol>
       <button type="button" class="btn primary" id="sat-prepare">Prepare satellite alerts</button>
       <div class="sat-list" id="sat-list" style="margin-top:12px"></div>
-      <p class="help">Needs iPhone 14 or later and iMessage turned on before you lose coverage. Try the practice mode in Settings, Apps, Messages, Satellite Connection Demo.</p>
+      <p class="help"><strong>Satellite doesn’t kick in on its own.</strong> Texts and calls from this app won’t switch to satellite automatically. You have to connect it yourself, as in the steps above, and voice calls aren’t possible over satellite. Needs iPhone 14 or later and iMessage turned on before you lose coverage. Try the practice mode in Settings, Apps, Messages, Satellite Connection Demo.</p>
     </div>
   </details>
 
@@ -304,8 +343,9 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
       <textarea id="numbers" placeholder="Mom +14255550101&#10;Dad +14255550102"></textarea>
       <p class="help">One person per line: a name, then the number with country code. Put them in the order you want to call. Saved only on this device.</p>
 
-      <label for="address">Home address</label>
-      <input id="address" autocomplete="street-address">
+      <label for="address">Home address, with city</label>
+      <input id="address" autocomplete="street-address" placeholder="123 Main St, Seattle">
+      <p class="help">Include the city, like 123 Main St, Seattle. 911 asks for it, and a text doesn’t send your location automatically.</p>
 
       <label for="entry">Entry and safety notes</label>
       <textarea id="entry" placeholder="Gate code, which door is unlocked, dogs, where family is in the house"></textarea>
@@ -399,16 +439,37 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
     });
   }
 
+  var etype = 'police';
   function buildScripts() {
-    var name = store.name || 'I';
-    var addr = store.address || '[your address]';
+    var who = store.name || '[name]';
+    var addr = store.address || '[your address, with city]';
     var entry = store.entry ? ' ' + store.entry : '';
-    var med = store.medical ? ' Medical: ' + store.medical : '';
-    var full = 'My name is ' + (store.name || '[name]') + '. I need police at ' + addr + '. Someone has broken into my home.' + entry + med + ' I will stay on the line.';
-    var short = 'EMERGENCY: break-in at ' + addr + '. Send police. Caller ' + (store.name || '[name]') + ' cannot talk.' + entry;
+    var med = store.medical ? ' Medical notes: ' + store.medical : '';
+    var full, short;
+    if (etype === 'fire') {
+      full = 'My name is ' + who + '. There is a fire at ' + addr + '. I need the fire department.' + entry + ' Tell them where the fire is and whether everyone is out of the building. I will stay on the line.';
+      short = 'Fire at ' + addr + '. Fire department needed. Caller ' + who + '.' + entry;
+    } else if (etype === 'medical') {
+      full = 'My name is ' + who + '. I need an ambulance at ' + addr + '.' + entry + ' Tell them who needs help, their age, and whether they are awake and breathing.' + med + ' I will stay on the line.';
+      short = 'Medical emergency at ' + addr + '. Ambulance needed. Caller ' + who + '.' + entry + med;
+    } else {
+      full = 'My name is ' + who + '. I need police at ' + addr + '. Someone has broken into my home.' + entry + med + ' I will stay on the line.';
+      short = 'Police needed. Break-in at ' + addr + '. Caller ' + who + ' cannot talk.' + entry;
+    }
     $('script').textContent = full;
     return { full: full, short: short };
   }
+
+  function setType(t) {
+    etype = t;
+    Array.prototype.forEach.call(document.querySelectorAll('#type-modes button'), function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-type') === t);
+    });
+    refreshSetupState();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#type-modes button'), function (b) {
+    b.addEventListener('click', function () { setType(b.getAttribute('data-type')); });
+  });
 
   function refreshSetupState() {
     var ok = numbers().length > 0;
@@ -510,6 +571,114 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
   btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   btn.addEventListener('keydown', function (e) { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) down(e); });
   btn.addEventListener('keyup', function (e) { if (e.key === ' ' || e.key === 'Enter') up(); });
+
+  function distMiles(lat1, lng1, lat2, lng2) {
+    var R = 3958.8, rad = Math.PI / 180;
+    var dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+  function parseTime(v) {
+    if (v === undefined || v === null) return NaN;
+    var n = Number(v);
+    if (!isNaN(n) && n > 1e9 && n < 1e11) return n * 1000;
+    return Date.parse(v);
+  }
+  function agoText(ms) {
+    var m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+    if (m < 60) return m + ' min ago';
+    var h = Math.floor(m / 60);
+    return h + ' hr ' + (m % 60) + ' min ago';
+  }
+  function blockAddress(a) {
+    return String(a || 'Location not given').replace(/^(\d+)\s+/, function (m, n) {
+      return (Math.floor(Number(n) / 100) * 100) + ' block of ';
+    });
+  }
+
+  async function findFireCalls() {
+    var box = $('fire-list');
+    var b = $('fire-find');
+    box.textContent = '';
+    b.disabled = true; b.textContent = 'Getting location…';
+    var loc = await getLocation();
+    if (!loc) {
+      b.disabled = false; b.textContent = 'Show recent fire calls near me';
+      box.textContent = 'Couldn’t get your location, so I can’t sort calls by distance. Allow location access and try again.';
+      return;
+    }
+    b.textContent = 'Loading calls…';
+    var ctl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 10000);
+    try {
+      var res = await fetch('https://data.seattle.gov/resource/kzjm-xkqj.json?$limit=500&$order=datetime%20DESC', ctl ? { signal: ctl.signal } : {});
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var rows = await res.json();
+      var all = $('fire-all').checked;
+      var fireRe = /fire|smoke|explosion|gas|hazmat/i;
+      var cutoff = Date.now() - 24 * 3600 * 1000;
+      var out = [];
+      rows.forEach(function (r) {
+        var lat = parseFloat(r.latitude), lng = parseFloat(r.longitude);
+        var t = parseTime(r.datetime);
+        var kind = r.type || r.category || 'Call';
+        if (isNaN(lat) || isNaN(lng) || isNaN(t) || t < cutoff) return;
+        if (!all && !fireRe.test(kind)) return;
+        var d = distMiles(loc.lat, loc.lng, lat, lng);
+        if (d > 2) return;
+        out.push({ kind: kind, addr: blockAddress(r.address), t: t, d: d, lat: lat, lng: lng });
+      });
+      out.sort(function (x, y) { return y.t - x.t; });
+      if (!out.length) {
+        box.textContent = 'No ' + (all ? '' : 'fire ') + 'calls within 2 miles in the last 24 hours in this feed.';
+      } else {
+        out.slice(0, 15).forEach(function (c) {
+          var a = document.createElement('a');
+          a.className = 'btn fire-row';
+          a.target = '_blank'; a.rel = 'noopener';
+          a.href = 'https://www.google.com/maps/search/?api=1&query=' + c.lat + ',' + c.lng;
+          a.textContent = c.kind + ' · ' + c.d.toFixed(1) + ' mi';
+          var s = document.createElement('small');
+          s.textContent = c.addr + ' · ' + agoText(c.t);
+          a.appendChild(s);
+          box.appendChild(a);
+        });
+      }
+    } catch (e) {
+      box.textContent = 'Couldn’t load the fire call feed. It may be offline, or you may have no internet. If you see a fire, call 911.';
+    } finally {
+      clearTimeout(timer);
+      b.disabled = false; b.textContent = 'Show recent fire calls near me';
+    }
+  }
+  $('fire-find').addEventListener('click', findFireCalls);
+
+  async function findNearby() {
+    var box = $('near-list');
+    var b = $('near-find');
+    box.textContent = '';
+    b.disabled = true; b.textContent = 'Getting location…';
+    var loc = await getLocation();
+    b.disabled = false; b.textContent = 'Find help near me';
+    var places = [
+      ['Police station', 'police+station'],
+      ['Fire station', 'fire+station'],
+      ['Hospital', 'hospital'],
+      ['Pharmacy', 'pharmacy']
+    ];
+    places.forEach(function (p) {
+      var a = document.createElement('a');
+      a.className = 'btn';
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.href = 'https://www.google.com/maps/search/' + p[1] + (loc ? '/@' + loc.lat.toFixed(5) + ',' + loc.lng.toFixed(5) + ',14z' : '');
+      a.textContent = p[0] + ' near me';
+      box.appendChild(a);
+    });
+    if (!loc) toast('No location. Maps will use your phone’s own location');
+  }
+  $('near-find').addEventListener('click', findNearby);
 
   async function prepareSat() {
     var list = contacts();
