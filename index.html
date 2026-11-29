@@ -277,6 +277,7 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
       <p style="margin-top:0"><strong>Nearest places to go for help.</strong> Uses your location to open Google Maps near you. Check that a place is open before you travel.</p>
       <button type="button" class="btn primary" id="near-find">Find help near me</button>
       <div class="sat-list" id="near-list" style="margin-top:12px"></div>
+      <div id="near-map" style="margin-top:4px"></div>
       <p class="help" style="margin-bottom:16px"><strong>In a break-in, don’t leave a safe room to travel anywhere.</strong> This is for after the danger has passed, or for outages and disasters. Police and fire stations aren’t always staffed.</p>
 
       <p style="margin:0 0 8px"><strong>Power outage maps.</strong> These show where power is out. Compare the map with your own area to see where it’s still on.</p>
@@ -352,6 +353,10 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
 
       <label for="medical">Medical notes</label>
       <textarea id="medical" placeholder="Allergies, medications, conditions"></textarea>
+
+      <label for="mapkey">Google Maps Embed API key (optional)</label>
+      <input id="mapkey" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p class="help">Shows a map on the page under “Nearby help”. Saved only on this device, not in the page’s code. Restrict the key to the Maps Embed API and to your site’s address in Google Cloud.</p>
     </div>
   </details>
 
@@ -383,7 +388,7 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
 <script>
 (function () {
   var HOLD_MS = 1500;
-  var KEYS = ['name', 'numbers', 'address', 'entry', 'medical'];
+  var KEYS = ['name', 'numbers', 'address', 'entry', 'medical', 'mapkey'];
   var mode = 'normal';
   var store = {};
 
@@ -654,6 +659,45 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
   }
   $('fire-find').addEventListener('click', findFireCalls);
 
+  function showMap(q, loc) {
+    var box = $('near-map');
+    box.textContent = '';
+    var key = (store.mapkey || '').trim();
+    var note = document.createElement('p');
+    note.className = 'help';
+    if (!key) {
+      note.textContent = 'To see a map on this page, add a Google Maps Embed API key in setup. The buttons above work without it.';
+      box.appendChild(note); return;
+    }
+    if (!loc) {
+      note.textContent = 'Your location is needed to center the map. Allow location access and try again.';
+      box.appendChild(note); return;
+    }
+    var tabs = document.createElement('div');
+    tabs.className = 'modes';
+    tabs.setAttribute('role', 'group');
+    tabs.setAttribute('aria-label', 'Map category');
+    tabs.style.marginTop = '10px';
+    [['Police', 'police+station'], ['Fire', 'fire+station'], ['Hospital', 'hospital'], ['Pharmacy', 'pharmacy']].forEach(function (c) {
+      var t = document.createElement('button');
+      t.type = 'button';
+      t.textContent = c[0];
+      t.setAttribute('aria-pressed', c[1] === q);
+      t.addEventListener('click', function () { showMap(c[1], loc); });
+      tabs.appendChild(t);
+    });
+    box.appendChild(tabs);
+    var f = document.createElement('iframe');
+    f.src = 'https://www.google.com/maps/embed/v1/search?key=' + encodeURIComponent(key) +
+            '&q=' + q + '&center=' + loc.lat.toFixed(5) + ',' + loc.lng.toFixed(5) + '&zoom=14';
+    f.title = 'Map of nearby ' + q.replace('+', ' ') + ' results';
+    f.loading = 'lazy';
+    f.referrerPolicy = 'no-referrer-when-downgrade';
+    f.allowFullscreen = true;
+    f.style.cssText = 'width:100%;height:320px;border:0;border-radius:12px;background:var(--bg)';
+    box.appendChild(f);
+  }
+
   async function findNearby() {
     var box = $('near-list');
     var b = $('near-find');
@@ -676,6 +720,7 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
       a.textContent = p[0] + ' near me';
       box.appendChild(a);
     });
+    showMap('police+station', loc);
     if (!loc) toast('No location. Maps will use your phone’s own location');
   }
   $('near-find').addEventListener('click', findNearby);
