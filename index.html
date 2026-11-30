@@ -92,9 +92,9 @@ details[open] summary::after { content: "–"; }
 .body { padding: 0 16px 16px; }
 label { display: block; font-size: .9rem; font-weight: 600; margin: 12px 0 5px; }
 .help { color: var(--muted); font-size: .85rem; margin: 3px 0 0; font-weight: 400; }
-input, textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; }
+input, textarea, select { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; }
 textarea { min-height: 84px; resize: vertical; }
-input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); outline-offset: 1px; }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid var(--calm); outline-offset: 1px; }
 .steps { padding-left: 1.25em; margin: 0 0 14px; }
 .steps.bul { list-style: disc; }
 .fire-row { display: block; text-align: left; margin-bottom: 8px; }
@@ -289,6 +289,24 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
     </div>
   </details>
 
+  <details id="safeplace">
+    <summary>Nearest safe place</summary>
+    <div class="body">
+      <p style="margin-top:0">Pick the situation, and the app shows where to go, starting with places your family chose in advance.</p>
+      <label for="sp-scenario" style="margin-top:0">Situation</label>
+      <select id="sp-scenario">
+        <option value="breakin">After a break-in (danger has passed)</option>
+        <option value="blackout">Power outage: warmth and charging</option>
+        <option value="fire">House fire</option>
+        <option value="quake">Earthquake or major disaster</option>
+        <option value="medical">Medical help</option>
+      </select>
+      <button type="button" class="btn primary" id="sp-find" style="margin-top:12px">Show safe places</button>
+      <div class="sat-list" id="sp-out" style="margin-top:12px" aria-live="polite"></div>
+      <p class="help">Check that a place is open before you travel. Nothing here is a guarantee of safety or that a place is staffed.</p>
+    </div>
+  </details>
+
   <details id="firecalls">
     <summary>Nearby fire 911 calls</summary>
     <div class="body">
@@ -354,6 +372,10 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
       <label for="medical">Medical notes</label>
       <textarea id="medical" placeholder="Allergies, medications, conditions"></textarea>
 
+      <label for="safeplaces">Family safe places</label>
+      <textarea id="safeplaces" placeholder="Neighbor Sam, 456 Oak Ave, Seattle&#10;Aunt Priya, 789 Pine St, Shoreline"></textarea>
+      <p class="help">One per line: a name, a comma, then the address. A neighbor, a relative, or a meeting spot. These are the most reliable safe places because you chose them in advance.</p>
+
       <label for="mapkey">Google Maps Embed API key (optional)</label>
       <input id="mapkey" autocomplete="off" autocapitalize="off" spellcheck="false">
       <p class="help">Shows a map on the page under “Nearby help”. Saved only on this device, not in the page’s code. Restrict the key to the Maps Embed API and to your site’s address in Google Cloud.</p>
@@ -388,7 +410,7 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
 <script>
 (function () {
   var HOLD_MS = 1500;
-  var KEYS = ['name', 'numbers', 'address', 'entry', 'medical', 'mapkey'];
+  var KEYS = ['name', 'numbers', 'address', 'entry', 'medical', 'safeplaces', 'mapkey'];
   var mode = 'normal';
   var store = {};
 
@@ -659,8 +681,11 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
   }
   $('fire-find').addEventListener('click', findFireCalls);
 
-  function showMap(q, loc) {
-    var box = $('near-map');
+  var DEFAULT_CATS = [['Police', 'police+station'], ['Fire', 'fire+station'], ['Hospital', 'hospital'], ['Pharmacy', 'pharmacy']];
+  function showMap(q, loc, boxId, cats) {
+    boxId = boxId || 'near-map';
+    cats = cats || DEFAULT_CATS;
+    var box = $(boxId);
     box.textContent = '';
     var key = (store.mapkey || '').trim();
     var note = document.createElement('p');
@@ -678,25 +703,123 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--calm); ou
     tabs.setAttribute('role', 'group');
     tabs.setAttribute('aria-label', 'Map category');
     tabs.style.marginTop = '10px';
-    [['Police', 'police+station'], ['Fire', 'fire+station'], ['Hospital', 'hospital'], ['Pharmacy', 'pharmacy']].forEach(function (c) {
+    cats.forEach(function (c) {
       var t = document.createElement('button');
       t.type = 'button';
       t.textContent = c[0];
       t.setAttribute('aria-pressed', c[1] === q);
-      t.addEventListener('click', function () { showMap(c[1], loc); });
+      t.addEventListener('click', function () { showMap(c[1], loc, boxId, cats); });
       tabs.appendChild(t);
     });
     box.appendChild(tabs);
     var f = document.createElement('iframe');
     f.src = 'https://www.google.com/maps/embed/v1/search?key=' + encodeURIComponent(key) +
             '&q=' + q + '&center=' + loc.lat.toFixed(5) + ',' + loc.lng.toFixed(5) + '&zoom=14';
-    f.title = 'Map of nearby ' + q.replace('+', ' ') + ' results';
+    f.title = 'Map of nearby ' + q.replace(/\+/g, ' ') + ' results';
     f.loading = 'lazy';
     f.referrerPolicy = 'no-referrer-when-downgrade';
     f.allowFullscreen = true;
     f.style.cssText = 'width:100%;height:320px;border:0;border-radius:12px;background:var(--bg)';
     box.appendChild(f);
   }
+
+  var SCENARIOS = {
+    breakin: {
+      advice: 'If the intruder may still be inside, don’t travel. Stay in your safe room and call 911. Use this once police say it’s safe, or if you can’t stay home.',
+      cats: [['Police', 'police+station'], ['Hospital', 'hospital+emergency+room'], ['Open 24 hours', 'open+24+hours']],
+      links: []
+    },
+    blackout: {
+      advice: 'City libraries and community centers are generally open during regular hours and can serve as a place to stay warm and charge devices. Overnight shelters are only opened in severe events, so check the city’s alert page. Check hours before you go.',
+      cats: [['Library', 'library'], ['Community center', 'community+center'], ['Hospital', 'hospital']],
+      links: [['Seattle emergency alerts page', 'https://alert.seattle.gov']]
+    },
+    fire: {
+      advice: 'Go to your family meeting place outside, then to a neighbor’s home. Never go back inside. Call 911 from outside.',
+      cats: [['Fire station', 'fire+station'], ['Hospital', 'hospital']],
+      links: []
+    },
+    quake: {
+      advice: 'If your home is damaged or unsafe, move to an open area away from buildings, trees and power lines. Seattle’s Community Emergency Hubs are neighborhood gathering places, not shelters, and many are volunteer-run, so look up your nearest hub ahead of time.',
+      cats: [['Park', 'park'], ['Hospital', 'hospital'], ['Fire station', 'fire+station']],
+      links: [['Find a Seattle Community Emergency Hub', 'https://seattle.gov/hubs']]
+    },
+    medical: {
+      advice: 'In an emergency, call 911. Don’t drive yourself if you feel faint or very unwell. For non-emergencies, urgent care or a pharmacy may be faster.',
+      cats: [['Hospital emergency room', 'hospital+emergency+room'], ['Urgent care', 'urgent+care'], ['Pharmacy', 'pharmacy']],
+      links: []
+    }
+  };
+
+  function mapsSearchUrl(q, loc) {
+    return 'https://www.google.com/maps/search/' + q + (loc ? '/@' + loc.lat.toFixed(5) + ',' + loc.lng.toFixed(5) + ',14z' : '');
+  }
+  function familyPlaces() {
+    var out = [];
+    (store.safeplaces || '').split('\n').forEach(function (line) {
+      line = line.trim();
+      if (!line) return;
+      var i = line.indexOf(',');
+      out.push({ label: i > 0 ? line.slice(0, i).trim() : line, dest: i > 0 ? line.slice(i + 1).trim() : line });
+    });
+    return out;
+  }
+  function addLink(box, href, text) {
+    var a = document.createElement('a');
+    a.className = 'btn';
+    a.target = '_blank'; a.rel = 'noopener';
+    a.href = href;
+    a.textContent = text;
+    box.appendChild(a);
+  }
+  function addHeading(box, text) {
+    var p = document.createElement('p');
+    p.style.margin = '14px 0 8px';
+    var st = document.createElement('strong');
+    st.textContent = text;
+    p.appendChild(st);
+    box.appendChild(p);
+  }
+
+  async function findSafe() {
+    var out = $('sp-out');
+    var b = $('sp-find');
+    var sc = SCENARIOS[$('sp-scenario').value];
+    out.textContent = '';
+    b.disabled = true; b.textContent = 'Getting location…';
+    var loc = await getLocation();
+    b.disabled = false; b.textContent = 'Show safe places';
+
+    var adv = document.createElement('p');
+    adv.style.margin = '0';
+    adv.textContent = sc.advice;
+    out.appendChild(adv);
+
+    addHeading(out, 'Your family’s safe places');
+    var fam = familyPlaces();
+    if (fam.length) {
+      fam.forEach(function (f) {
+        addLink(out, 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(f.dest), 'Directions to ' + f.label);
+      });
+    } else {
+      var none = document.createElement('p');
+      none.className = 'help';
+      none.textContent = 'None saved yet. Add a neighbor, a relative and a meeting spot under “Family safe places” in setup. They’re the most reliable choice.';
+      out.appendChild(none);
+    }
+
+    addHeading(out, 'Public places nearby');
+    sc.cats.forEach(function (c) { addLink(out, mapsSearchUrl(c[1], loc), c[0] + ' near me'); });
+    sc.links.forEach(function (l) { addLink(out, l[1], l[0]); });
+
+    var mapBox = document.createElement('div');
+    mapBox.id = 'sp-map';
+    mapBox.style.marginTop = '4px';
+    out.appendChild(mapBox);
+    showMap(sc.cats[0][1], loc, 'sp-map', sc.cats);
+    if (!loc) toast('No location. Maps will use your phone’s own location');
+  }
+  $('sp-find').addEventListener('click', findSafe);
 
   async function findNearby() {
     var box = $('near-list');
